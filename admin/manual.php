@@ -12,18 +12,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $title = $_POST['title'];
     $description = $_POST['description'];
     $poster_path = $_POST['poster_path'];
-    $release_date = $_POST['release_date'];
     $rating = (float)$_POST['rating'];
     $parental_rating = $_POST['parental_rating'];
 
     try {
         if ($content_type === 'movie') {
+            $release_date = $_POST['release_date'];
             $runtime = (int)$_POST['runtime'];
             $stmt = $conn->prepare("INSERT INTO movies (title, description, poster_path, release_date, rating, parental_rating, runtime) VALUES (?, ?, ?, ?, ?, ?, ?)");
             $stmt->bind_param("ssssdsi", $title, $description, $poster_path, $release_date, $rating, $parental_rating, $runtime);
         } elseif ($content_type === 'series') {
+            $release_date = $_POST['release_date'];
             $stmt = $conn->prepare("INSERT INTO tv_series (title, description, poster_path, first_air_date, rating, parental_rating) VALUES (?, ?, ?, ?, ?, ?)");
             $stmt->bind_param("ssssds", $title, $description, $poster_path, $release_date, $rating, $parental_rating);
+        } elseif ($content_type === 'live') {
+            // Live TV doesn't have release date or runtime from this form
+            $stmt = $conn->prepare("INSERT INTO live_tv (title, description, poster_path, rating, parental_rating) VALUES (?, ?, ?, ?, ?)");
+            $stmt->bind_param("sssds", $title, $description, $poster_path, $rating, $parental_rating);
         } else {
             throw new Exception("Invalid content type.");
         }
@@ -68,6 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <select class="form-control" id="content_type" name="content_type" required>
                     <option value="movie">Movie</option>
                     <option value="series">TV Series</option>
+                    <option value="live">Live TV</option>
                 </select>
             </div>
 
@@ -117,20 +123,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 document.addEventListener('DOMContentLoaded', function() {
     const contentTypeSelect = document.getElementById('content_type');
     const runtimeGroup = document.getElementById('runtime-group');
+    const releaseDateGroup = document.querySelector('label[for="release_date"]').parentElement;
 
-    function toggleRuntimeField() {
-        if (contentTypeSelect.value === 'movie') {
-            runtimeGroup.style.display = 'block';
-        } else {
+    function toggleFields() {
+        const releaseDateInput = document.getElementById('release_date');
+        const runtimeInput = document.getElementById('runtime');
+
+        if (contentTypeSelect.value === 'live') {
+            releaseDateGroup.style.display = 'none';
+            releaseDateInput.required = false;
             runtimeGroup.style.display = 'none';
+            runtimeInput.required = false;
+        } else if (contentTypeSelect.value === 'series') {
+            releaseDateGroup.style.display = 'block';
+            releaseDateInput.required = true;
+            runtimeGroup.style.display = 'none';
+            runtimeInput.required = false;
+        } else { // movie
+            releaseDateGroup.style.display = 'block';
+            releaseDateInput.required = true;
+            runtimeGroup.style.display = 'block';
+            runtimeInput.required = true;
         }
     }
 
     // Initial check
-    toggleRuntimeField();
+    toggleFields();
 
     // Listen for changes
-    contentTypeSelect.addEventListener('change', toggleRuntimeField);
+    contentTypeSelect.addEventListener('change', toggleFields);
 });
 </script>
 

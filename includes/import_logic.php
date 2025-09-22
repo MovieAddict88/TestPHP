@@ -14,6 +14,7 @@ function importJsonData($data, $conn) {
     try {
         $movies_imported = 0;
         $series_imported = 0;
+        $live_tv_imported = 0;
         $seasons_imported = 0;
         $episodes_imported = 0;
         $servers_imported = 0;
@@ -21,6 +22,7 @@ function importJsonData($data, $conn) {
         // Prepare statements for insertion to improve performance and security
         $stmt_movie = $conn->prepare("INSERT INTO movies (title, description, poster_path, release_date, rating, parental_rating) VALUES (?, ?, ?, ?, ?, ?)");
         $stmt_series = $conn->prepare("INSERT INTO tv_series (title, description, poster_path, first_air_date, rating, parental_rating) VALUES (?, ?, ?, ?, ?, ?)");
+        $stmt_live_tv = $conn->prepare("INSERT INTO live_tv (title, description, poster_path, rating, parental_rating) VALUES (?, ?, ?, ?, ?)");
         $stmt_season = $conn->prepare("INSERT INTO seasons (series_id, season_number, name, poster_path) VALUES (?, ?, ?, ?)");
         $stmt_episode = $conn->prepare("INSERT INTO episodes (season_id, episode_number, title, description, still_path) VALUES (?, ?, ?, ?, ?)");
         $stmt_server = $conn->prepare("INSERT INTO servers (content_id, content_type, server_name, server_url) VALUES (?, ?, ?, ?)");
@@ -57,8 +59,8 @@ function importJsonData($data, $conn) {
                 $entry['Year'] = isset($entry['Year']) ? $entry['Year'] : null;
 
 
-                // --- MOVIES or LIVE TV ---
-                if ($type === 'movie' || $type === 'live') {
+                // --- MOVIES ---
+                if ($type === 'movie') {
                     $release_date = !empty($entry['Year']) ? $entry['Year'] . '-01-01' : date("Y-m-d");
                     $stmt_movie->bind_param("ssssds", $entry['Title'], $entry['Description'], $entry['Poster'], $release_date, $entry['Rating'], $entry['parentalRating']);
                     $stmt_movie->execute();
@@ -67,10 +69,29 @@ function importJsonData($data, $conn) {
 
                     if (isset($entry['Servers']) && is_array($entry['Servers'])) {
                         foreach ($entry['Servers'] as $server) {
-                            $content_type = ($type === 'live') ? 'live' : 'movie'; // Set content type based on the determined type
+                            $content_type = 'movie'; // Hardcode to movie
                             $server_name = isset($server['name']) ? $server['name'] : 'Server';
                             $server_url = isset($server['url']) ? $server['url'] : '';
                             $stmt_server->bind_param("isss", $movie_id, $content_type, $server_name, $server_url);
+                            $stmt_server->execute();
+                            $servers_imported++;
+                        }
+                    }
+                }
+
+                // --- LIVE TV ---
+                elseif ($type === 'live') {
+                    $stmt_live_tv->bind_param("sssds", $entry['Title'], $entry['Description'], $entry['Poster'], $entry['Rating'], $entry['parentalRating']);
+                    $stmt_live_tv->execute();
+                    $live_tv_id = $conn->insert_id;
+                    $live_tv_imported++;
+
+                    if (isset($entry['Servers']) && is_array($entry['Servers'])) {
+                        foreach ($entry['Servers'] as $server) {
+                            $content_type = 'live'; // Hardcode to live
+                            $server_name = isset($server['name']) ? $server['name'] : 'Server';
+                            $server_url = isset($server['url']) ? $server['url'] : '';
+                            $stmt_server->bind_param("isss", $live_tv_id, $content_type, $server_name, $server_url);
                             $stmt_server->execute();
                             $servers_imported++;
                         }
@@ -127,13 +148,14 @@ function importJsonData($data, $conn) {
 
         $stmt_movie->close();
         $stmt_series->close();
+        $stmt_live_tv->close();
         $stmt_season->close();
         $stmt_episode->close();
         $stmt_server->close();
 
         return [
             'status' => 'success',
-            'message' => "Import successful! Added: {$movies_imported} movies, {$series_imported} series, {$seasons_imported} seasons, {$episodes_imported} episodes, and {$servers_imported} servers."
+            'message' => "Import successful! Added: {$movies_imported} movies, {$live_tv_imported} live TV channels, {$series_imported} series, {$seasons_imported} seasons, {$episodes_imported} episodes, and {$servers_imported} servers."
         ];
 
     } catch (Exception $e) {

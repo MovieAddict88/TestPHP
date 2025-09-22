@@ -98,6 +98,7 @@ $conn->close();
                 <option value="all" <?php if ($type_filter === 'all') echo 'selected'; ?>>All Types</option>
                 <option value="movie" <?php if ($type_filter === 'movie') echo 'selected'; ?>>Movies</option>
                 <option value="series" <?php if ($type_filter === 'series') echo 'selected'; ?>>TV Series</option>
+                <option value="live" <?php if ($type_filter === 'live') echo 'selected'; ?>>Live TV</option>
             </select>
             <button type="submit" class="btn">Filter</button>
         </form>
@@ -116,8 +117,8 @@ $conn->close();
                                 <button type="submit" class="btn btn-danger btn-small">Delete</button>
                             </form>
                             <a href="edit.php?type=<?php echo $item['type']; ?>&id=<?php echo $item['id']; ?>" class="btn btn-secondary btn-small">Edit</a>
-                            <?php if ($item['type'] === 'movie'): ?>
-                                <a href="manage_servers.php?type=movie&id=<?php echo $item['id']; ?>" class="btn btn-warning btn-small">Servers</a>
+                            <?php if ($item['type'] === 'movie' || $item['type'] === 'live'): ?>
+                                <a href="manage_servers.php?type=<?php echo $item['type']; ?>&id=<?php echo $item['id']; ?>" class="btn btn-warning btn-small">Servers</a>
                             <?php else: ?>
                                 <a href="#" class="btn btn-warning btn-small" disabled title="Server management for series is coming soon.">Servers</a>
                             <?php endif; ?>

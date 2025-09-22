@@ -14,100 +14,67 @@ function getContent($conn, $options = []) {
     $type = isset($options['type']) ? $options['type'] : 'all';
     $search = isset($options['search']) ? $options['search'] : '';
 
+    // A single, unified query for all content types
+    $base_query = "
+        (SELECT id, 'movie' as type, title, poster_path, release_date as date FROM movies)
+        UNION ALL
+        (SELECT id, 'series' as type, title, poster_path, first_air_date as date FROM tv_series)
+        UNION ALL
+        (SELECT id, 'live' as type, title, poster_path, created_at as date FROM live_tv)
+    ";
+
     $where_clauses = [];
     $params = [];
     $param_types = '';
 
+    // Apply type filter if not 'all'
+    if ($type !== 'all') {
+        $where_clauses[] = "type = ?";
+        $params[] = $type;
+        $param_types .= 's';
+    }
+
+    // Apply search filter
     if (!empty($search)) {
         $where_clauses[] = "title LIKE ?";
         $params[] = "%" . $search . "%";
         $param_types .= 's';
     }
 
-    $results = [];
-    $total_items = 0;
-
-    // --- Fetch Movies ---
-    if ($type === 'all' || $type === 'movie') {
-        $sql_movies = "SELECT id, 'movie' as type, title, poster_path, release_date as date FROM movies";
-        $sql_count_movies = "SELECT COUNT(id) as total FROM movies";
-
-        $movie_where = $where_clauses;
-        if (!empty($movie_where)) {
-            $sql_movies .= " WHERE " . implode(' AND ', $movie_where);
-            $sql_count_movies .= " WHERE " . implode(' AND ', $movie_where);
-        }
-
-        // Get total count for movies
-        $stmt_count = $conn->prepare($sql_count_movies);
-        if (!empty($params)) {
-            $stmt_count->bind_param($param_types, ...$params);
-        }
-        $stmt_count->execute();
-        $count_result = $stmt_count->get_result()->fetch_assoc();
-        $total_items += $count_result['total'];
-        $stmt_count->close();
-
-        // Get paginated results for movies
-        $sql_movies .= " ORDER BY date DESC LIMIT ? OFFSET ?";
-        $stmt = $conn->prepare($sql_movies);
-        $current_params = $params;
-        $current_params[] = $limit;
-        $current_params[] = $offset;
-        $current_param_types = $param_types . 'ii';
-        $stmt->bind_param($current_param_types, ...$current_params);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        while ($row = $result->fetch_assoc()) {
-            $results[] = $row;
-        }
-        $stmt->close();
+    $where_sql = '';
+    if (!empty($where_clauses)) {
+        $where_sql = 'WHERE ' . implode(' AND ', $where_clauses);
     }
 
-    // --- Fetch TV Series ---
-    if ($type === 'all' || $type === 'series') {
-        $sql_series = "SELECT id, 'series' as type, title, poster_path, first_air_date as date FROM tv_series";
-        $sql_count_series = "SELECT COUNT(id) as total FROM tv_series";
-
-        $series_where = $where_clauses;
-         if (!empty($series_where)) {
-            $sql_series .= " WHERE " . implode(' AND ', $series_where);
-            $sql_count_series .= " WHERE " . implode(' AND ', $series_where);
-        }
-
-        // Get total count for series
-        $stmt_count = $conn->prepare($sql_count_series);
-        if (!empty($params)) {
-            $stmt_count->bind_param($param_types, ...$params);
-        }
-        $stmt_count->execute();
-        $count_result = $stmt_count->get_result()->fetch_assoc();
-        $total_items += $count_result['total'];
-        $stmt_count->close();
-
-        // Get paginated results for series
-        $sql_series .= " ORDER BY date DESC LIMIT ? OFFSET ?";
-        $stmt = $conn->prepare($sql_series);
-        $current_params = $params;
-        $current_params[] = $limit;
-        $current_params[] = $offset;
-        $current_param_types = $param_types . 'ii';
-        $stmt->bind_param($current_param_types, ...$current_params);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        while ($row = $result->fetch_assoc()) {
-            $results[] = $row;
-        }
-        $stmt->close();
+    // Get total count with filters applied
+    $count_query = "SELECT COUNT(*) as total FROM ({$base_query}) AS combined_content {$where_sql}";
+    $stmt_count = $conn->prepare($count_query);
+    if (!empty($params)) {
+        $stmt_count->bind_param($param_types, ...$params);
     }
+    $stmt_count->execute();
+    $total_items = $stmt_count->get_result()->fetch_assoc()['total'];
+    $stmt_count->close();
 
-    // Sort combined results by date
-    usort($results, function($a, $b) {
-        return strtotime($b['date']) - strtotime($a['date']);
-    });
+    // Get paginated results with filters and sorting
+    $data_query = "SELECT * FROM ({$base_query}) AS combined_content {$where_sql} ORDER BY date DESC LIMIT ? OFFSET ?";
+    $data_params = $params;
+    $data_params[] = $limit;
+    $data_params[] = $offset;
+    $data_param_types = $param_types . 'ii';
+
+    $stmt_data = $conn->prepare($data_query);
+    $stmt_data->bind_param($data_param_types, ...$data_params);
+    $stmt_data->execute();
+    $result = $stmt_data->get_result();
+    $items = [];
+    while ($row = $result->fetch_assoc()) {
+        $items[] = $row;
+    }
+    $stmt_data->close();
 
     return [
-        'items' => array_slice($results, 0, $limit), // Ensure we only return one page worth
+        'items' => $items,
         'total_pages' => ceil($total_items / $limit)
     ];
 }
@@ -117,14 +84,17 @@ function getContent($conn, $options = []) {
  *
  * @param mysqli $conn The database connection.
  * @param int $id The ID of the content to delete.
- * @param string $type The type of content ('movie' or 'series').
+ * @param string $type The type of content ('movie', 'series', or 'live').
  * @return bool True on success, false on failure.
  */
 function deleteContent($conn, $id, $type) {
+    $stmt = null;
     if ($type === 'movie') {
         $stmt = $conn->prepare("DELETE FROM movies WHERE id = ?");
     } elseif ($type === 'series') {
         $stmt = $conn->prepare("DELETE FROM tv_series WHERE id = ?");
+    } elseif ($type === 'live') {
+        $stmt = $conn->prepare("DELETE FROM live_tv WHERE id = ?");
     } else {
         return false;
     }

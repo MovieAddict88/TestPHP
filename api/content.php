@@ -50,14 +50,11 @@ switch ($sort) {
 }
 
 // --- Build the main query using UNION ALL for performance ---
-// This combines movies and tv_series into a single result set to be filtered, sorted, and paginated
+// This combines movies, series, and live tv into a single result set to be filtered, sorted, and paginated
 $base_query = "
     (SELECT
         id,
-        (CASE
-            WHEN EXISTS(SELECT 1 FROM servers s WHERE s.content_id = m.id AND s.content_type = 'live') THEN 'live'
-            ELSE 'movie'
-        END) as content_type,
+        'movie' as content_type,
         title,
         description,
         poster_path,
@@ -65,9 +62,31 @@ $base_query = "
         rating,
         parental_rating,
         runtime
-    FROM movies m)
+    FROM movies)
     UNION ALL
-    (SELECT id, 'series' as content_type, title, description, poster_path, first_air_date as release_date, rating, parental_rating, NULL as runtime FROM tv_series)
+    (SELECT
+        id,
+        'series' as content_type,
+        title,
+        description,
+        poster_path,
+        first_air_date as release_date,
+        rating,
+        parental_rating,
+        NULL as runtime
+    FROM tv_series)
+    UNION ALL
+    (SELECT
+        id,
+        'live' as content_type,
+        title,
+        description,
+        poster_path,
+        created_at as release_date, /* Use creation date for sorting */
+        rating,
+        parental_rating,
+        NULL as runtime
+    FROM live_tv)
 ";
 
 // --- Get Total Count for Pagination (with filtering) ---

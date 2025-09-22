@@ -79,6 +79,20 @@ CREATE TABLE IF NOT EXISTS `tv_series` (
   UNIQUE KEY `tmdb_id` (`tmdb_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
 
+// Live TV table
+$sql_live_tv = "
+CREATE TABLE IF NOT EXISTS `live_tv` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `title` varchar(255) NOT NULL,
+  `description` text,
+  `poster_path` varchar(255) DEFAULT NULL,
+  `backdrop_path` varchar(255) DEFAULT NULL,
+  `rating` decimal(3,1) DEFAULT NULL,
+  `parental_rating` varchar(20) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+
 // Seasons table
 $sql_seasons = "
 CREATE TABLE IF NOT EXISTS `seasons` (
@@ -112,7 +126,7 @@ $sql_servers = "
 CREATE TABLE IF NOT EXISTS `servers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `content_id` int(11) NOT NULL,
-  `content_type` enum('movie','episode') NOT NULL,
+  `content_type` enum('movie','episode','live') NOT NULL,
   `server_name` varchar(255) NOT NULL,
   `server_url` text NOT NULL,
   `quality` varchar(50) DEFAULT NULL,
@@ -163,6 +177,7 @@ $tables = [
     'settings' => $sql_settings,
     'movies' => $sql_movies,
     'tv_series' => $sql_tv_series,
+    'live_tv' => $sql_live_tv,
     'seasons' => $sql_seasons,
     'episodes' => $sql_episodes,
     'servers' => $sql_servers,

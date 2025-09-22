@@ -36,6 +36,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $sql = "UPDATE tv_series SET title=?, description=?, poster_path=?, first_air_date=?, rating=?, parental_rating=? WHERE id=?";
         $stmt = $conn->prepare($sql);
         $stmt->bind_param("ssssdsi", $title, $description, $poster_path, $first_air_date, $rating, $parental_rating, $content_id);
+    } elseif ($content_type === 'live') {
+        $sql = "UPDATE live_tv SET title=?, description=?, poster_path=?, rating=?, parental_rating=? WHERE id=?";
+        $stmt = $conn->prepare($sql);
+        $stmt->bind_param("sssdsi", $title, $description, $poster_path, $rating, $parental_rating, $content_id);
     }
 
     if ($stmt->execute()) {
@@ -62,7 +66,16 @@ if (isset($_GET['type']) && isset($_GET['id'])) {
         $item = $result->fetch_assoc();
         $stmt->close();
     } elseif ($content_type === 'series') {
-        $stmt = $conn->prepare("SELECT * FROM tv_series WHERE id = ?");
+        // Alias first_air_date to release_date for form consistency
+        $stmt = $conn->prepare("SELECT *, first_air_date as release_date FROM tv_series WHERE id = ?");
+        $stmt->bind_param("i", $content_id);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $item = $result->fetch_assoc();
+        $stmt->close();
+    } elseif ($content_type === 'live') {
+        // Add NULL placeholders for fields that don't exist on live_tv table
+        $stmt = $conn->prepare("SELECT *, NULL as release_date, NULL as runtime FROM live_tv WHERE id = ?");
         $stmt->bind_param("i", $content_id);
         $stmt->execute();
         $result = $stmt->get_result();
@@ -120,10 +133,12 @@ include 'partials/header.php';
                 </div>
 
                 <div class="form-row">
-                    <div class="form-group col-md-6">
-                        <label for="release_date">Release Date</label>
-                        <input type="date" class="form-control" id="release_date" name="release_date" value="<?php echo $content_type === 'movie' ? $item['release_date'] : $item['first_air_date']; ?>" required>
-                    </div>
+                    <?php if ($content_type === 'movie' || $content_type === 'series'): ?>
+                        <div class="form-group col-md-6">
+                            <label for="release_date"><?php echo $content_type === 'movie' ? 'Release Date' : 'First Air Date'; ?></label>
+                            <input type="date" class="form-control" id="release_date" name="release_date" value="<?php echo htmlspecialchars($item['release_date']); ?>" required>
+                        </div>
+                    <?php endif; ?>
                     <div class="form-group col-md-6">
                         <label for="rating">Rating (0.0 - 10.0)</label>
                         <input type="number" step="0.1" min="0" max="10" class="form-control" id="rating" name="rating" value="<?php echo (float)$item['rating']; ?>" required>
