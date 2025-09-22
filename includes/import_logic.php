@@ -39,8 +39,10 @@ function importJsonData($data, $conn) {
                 if (isset($entry['type'])) {
                     $type = strtolower($entry['type']);
                 } else {
-                    if ($mainCategory === 'Movies' || $mainCategory === 'Live TV') {
+                    if ($mainCategory === 'Movies') {
                         $type = 'movie';
+                    } elseif ($mainCategory === 'Live TV') {
+                        $type = 'live'; // Use a distinct 'live' type
                     } elseif ($mainCategory === 'TV Series') {
                         $type = 'series';
                     }
@@ -56,7 +58,7 @@ function importJsonData($data, $conn) {
 
 
                 // --- MOVIES or LIVE TV ---
-                if ($type === 'movie' || $type === 'live' || $mainCategory === 'Live TV') {
+                if ($type === 'movie' || $type === 'live') {
                     $release_date = !empty($entry['Year']) ? $entry['Year'] . '-01-01' : date("Y-m-d");
                     $stmt_movie->bind_param("ssssds", $entry['Title'], $entry['Description'], $entry['Poster'], $release_date, $entry['Rating'], $entry['parentalRating']);
                     $stmt_movie->execute();
@@ -65,7 +67,7 @@ function importJsonData($data, $conn) {
 
                     if (isset($entry['Servers']) && is_array($entry['Servers'])) {
                         foreach ($entry['Servers'] as $server) {
-                            $content_type = 'movie';
+                            $content_type = ($type === 'live') ? 'live' : 'movie'; // Set content type based on the determined type
                             $server_name = isset($server['name']) ? $server['name'] : 'Server';
                             $server_url = isset($server['url']) ? $server['url'] : '';
                             $stmt_server->bind_param("isss", $movie_id, $content_type, $server_name, $server_url);

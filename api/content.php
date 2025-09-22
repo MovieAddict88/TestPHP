@@ -52,7 +52,20 @@ switch ($sort) {
 // --- Build the main query using UNION ALL for performance ---
 // This combines movies and tv_series into a single result set to be filtered, sorted, and paginated
 $base_query = "
-    (SELECT id, 'movie' as content_type, title, description, poster_path, release_date, rating, parental_rating, runtime FROM movies)
+    (SELECT
+        id,
+        (CASE
+            WHEN EXISTS(SELECT 1 FROM servers s WHERE s.content_id = m.id AND s.content_type = 'live') THEN 'live'
+            ELSE 'movie'
+        END) as content_type,
+        title,
+        description,
+        poster_path,
+        release_date,
+        rating,
+        parental_rating,
+        runtime
+    FROM movies m)
     UNION ALL
     (SELECT id, 'series' as content_type, title, description, poster_path, first_air_date as release_date, rating, parental_rating, NULL as runtime FROM tv_series)
 ";
@@ -81,57 +94,60 @@ $result_data = $stmt_data->get_result();
 // --- Process results ---
 $movies_category = ['MainCategory' => 'Movies', 'Entries' => []];
 $series_category = ['MainCategory' => 'TV Series', 'Entries' => []];
-// Live TV is currently handled as a movie, a dedicated type would be better in the future.
+$live_tv_category = ['MainCategory' => 'Live TV', 'Entries' => []];
 
 while ($item = $result_data->fetch_assoc()) {
-    if ($item['content_type'] === 'movie') {
-        $entry = [
-            'id' => $item['id'],
-            'type' => 'movie',
-            'Title' => $item['title'],
-            'Description' => $item['description'],
-            'Poster' => $item['poster_path'],
-            'Thumbnail' => $item['poster_path'],
-            'Rating' => (float)$item['rating'],
-            'Duration' => $item['runtime'] > 0 ? gmdate("H:i:s", $item['runtime'] * 60) : 'N/A',
-            'Year' => $item['release_date'] ? (int)date('Y', strtotime($item['release_date'])) : null,
-            'parentalRating' => $item['parental_rating'],
-            'Servers' => [] // Will be fetched later
-        ];
-        $movies_category['Entries'][] = $entry;
+    $entry = [
+        'id' => $item['id'],
+        'type' => $item['content_type'],
+        'Title' => $item['title'],
+        'Description' => $item['description'],
+        'Poster' => $item['poster_path'],
+        'Thumbnail' => $item['poster_path'],
+        'Rating' => (float)$item['rating'],
+        'Year' => $item['release_date'] ? (int)date('Y', strtotime($item['release_date'])) : null,
+        'parentalRating' => $item['parental_rating'],
+    ];
+
+    if ($item['content_type'] === 'movie' || $item['content_type'] === 'live') {
+        $entry['Duration'] = $item['runtime'] > 0 ? gmdate("H:i:s", $item['runtime'] * 60) : 'N/A';
+        $entry['Servers'] = []; // Will be fetched later
+        if ($item['content_type'] === 'movie') {
+            $movies_category['Entries'][] = $entry;
+        } else {
+            $live_tv_category['Entries'][] = $entry;
+        }
     } elseif ($item['content_type'] === 'series') {
-        $series_entry = [
-            'id' => $item['id'],
-            'type' => 'series',
-            'Title' => $item['title'],
-            'Description' => $item['description'],
-            'Poster' => $item['poster_path'],
-            'Thumbnail' => $item['poster_path'],
-            'Rating' => (float)$item['rating'],
-            'Year' => $item['release_date'] ? (int)date('Y', strtotime($item['release_date'])) : null,
-            'parentalRating' => $item['parental_rating'],
-            'Seasons' => [] // Will be fetched later
-        ];
-        $series_category['Entries'][] = $series_entry;
+        $entry['Seasons'] = []; // Will be fetched later
+        $series_category['Entries'][] = $entry;
     }
 }
 $stmt_data->close();
 
 // --- Batch fetch additional data (servers, seasons, episodes) for the items on the current page ---
 
-// Fetch servers for movies
-$movie_ids = array_map(fn($m) => $m['id'], $movies_category['Entries']);
+// Fetch servers for movies and live tv
+$movie_ids = array_map(fn($m) => $m['id'], array_merge($movies_category['Entries'], $live_tv_category['Entries']));
 if (!empty($movie_ids)) {
     $ids_str = implode(',', $movie_ids);
-    $sql_movie_servers = "SELECT * FROM servers WHERE content_type = 'movie' AND content_id IN ({$ids_str})";
+    $sql_movie_servers = "SELECT * FROM servers WHERE content_type IN ('movie', 'live') AND content_id IN ({$ids_str})";
     $result_movie_servers = $conn->query($sql_movie_servers);
     $movie_servers = [];
     while($row = $result_movie_servers->fetch_assoc()) {
         $movie_servers[$row['content_id']][] = ['name' => $row['server_name'], 'url' => $row['server_url']];
     }
+
+    // Attach servers to movies
     foreach ($movies_category['Entries'] as &$movie_entry) {
         if (isset($movie_servers[$movie_entry['id']])) {
             $movie_entry['Servers'] = $movie_servers[$movie_entry['id']];
+        }
+    }
+
+    // Attach servers to live tv entries
+    foreach ($live_tv_category['Entries'] as &$live_tv_entry) {
+        if (isset($movie_servers[$live_tv_entry['id']])) {
+            $live_tv_entry['Servers'] = $movie_servers[$live_tv_entry['id']];
         }
     }
 }
@@ -207,6 +223,9 @@ if (!empty($movies_category['Entries'])) {
 }
 if (!empty($series_category['Entries'])) {
     $cineData['categories'][] = $series_category;
+}
+if (!empty($live_tv_category['Entries'])) {
+    $cineData['categories'][] = $live_tv_category;
 }
 
 echo json_encode($cineData, JSON_PRETTY_PRINT);
