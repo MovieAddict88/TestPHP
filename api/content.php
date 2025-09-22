@@ -55,7 +55,7 @@ $base_query = "
     (SELECT
         id,
         (CASE
-            WHEN EXISTS(SELECT 1 FROM servers s WHERE s.content_id = m.id AND s.content_type = 'live') THEN 'live'
+            WHEN runtime <= 0 THEN 'live'
             ELSE 'movie'
         END) as content_type,
         title,

@@ -24,100 +24,42 @@ if ($conn) {
         $all_servers[$key][] = ['name' => $row['server_name'], 'url' => $row['server_url']];
     }
 
-    // Fetch Movies
+    // Fetch Movies and Live TV
     $sql_movies = "SELECT * FROM movies ORDER BY release_date DESC";
     $result_movies = $conn->query($sql_movies);
     while ($movie = $result_movies->fetch_assoc()) {
-        $servers_key = 'movie_' . $movie['id'];
+        $is_live = (!isset($movie['runtime']) || $movie['runtime'] <= 0);
+        $content_type = $is_live ? 'live' : 'movie';
+
+        // Servers can be associated with either 'movie' or 'live' type for the same ID
+        $movie_servers_key = 'movie_' . $movie['id'];
+        $live_servers_key = 'live_' . $movie['id'];
+
+        $servers = array_merge(
+            $all_servers[$movie_servers_key] ?? [],
+            $all_servers[$live_servers_key] ?? []
+        );
+
         $entry = [
-            'id' => $movie['id'], // Pass ID for interactions
-            'type' => 'movie', // Pass type for interactions
+            'id' => $movie['id'],
+            'type' => $content_type,
             'Title' => $movie['title'],
             'Description' => $movie['description'],
             'Poster' => $movie['poster_path'],
             'Thumbnail' => $movie['poster_path'],
-            'Rating' => (float)$movie['rating'],
-            'Duration' => $movie['runtime'] > 0 ? gmdate("H:i:s", $movie['runtime'] * 60) : 'N/A',
-            'Year' => (int)date('Y', strtotime($movie['release_date'])),
-            'parentalRating' => $movie['parental_rating'],
-            'Servers' => isset($all_servers[$servers_key]) ? $all_servers[$servers_key] : []
+            'Rating' => (float)($movie['rating'] ?? 0),
+            'Duration' => !$is_live ? gmdate("H:i:s", $movie['runtime'] * 60) : 'N/A',
+            'Year' => !empty($movie['release_date']) ? (int)date('Y', strtotime($movie['release_date'])) : null,
+            'parentalRating' => $movie['parental_rating'] ?? null,
+            'Servers' => $servers
         ];
-        if (strpos(strtolower($movie['title']), 'live') !== false || strpos(strtolower($movie['description']), 'live') !== false) {
-             $livetv_category['Entries'][] = $entry;
+
+        if ($is_live) {
+            $livetv_category['Entries'][] = $entry;
         } else {
-             $movies_category['Entries'][] = $entry;
+            $movies_category['Entries'][] = $entry;
         }
     }
-// -------------- REPLACE START --------------
-// Fetch all servers and index by content_type + content_id (same format your index.php expects)
-$all_servers = [];
-$sql_servers = "SELECT * FROM servers";
-$result_servers = $conn->query($sql_servers);
-while ($row = $result_servers->fetch_assoc()) {
-    // key uses content_type + '_' + content_id (same convention your existing code uses)
-    $key = $row['content_type'] . '_' . $row['content_id'];
-    if (!isset($all_servers[$key])) $all_servers[$key] = [];
-    $all_servers[$key][] = ['name' => $row['server_name'], 'url' => $row['server_url']];
-}
-
-// Fetch Movies (and Live channels stored in movies table)
-$movies_category = ['MainCategory' => 'Movies', 'SubCategories' => [], 'Entries' => []];
-$livetv_category = ['MainCategory' => 'Live TV', 'SubCategories' => [], 'Entries' => []];
-
-$sql_movies = "SELECT * FROM movies ORDER BY release_date DESC LIMIT 5000"; // safe upper limit
-$result_movies = $conn->query($sql_movies);
-while ($movie = $result_movies->fetch_assoc()) {
-    $movie_key_movie = 'movie_' . $movie['id'];
-    $movie_key_live = 'live_' . $movie['id'];
-
-    // Build the entry
-    $entry = [
-        'id' => $movie['id'],
-        'type' => 'movie',
-        'Title' => $movie['title'],
-        'Description' => $movie['description'],
-        'Poster' => $movie['poster_path'] ?? ($movie['thumbnail'] ?? null),
-        'Thumbnail' => $movie['poster_path'] ?? ($movie['thumbnail'] ?? null),
-        'Rating' => isset($movie['rating']) ? (float)$movie['rating'] : 0,
-        'Duration' => isset($movie['runtime']) ? ($movie['runtime'] > 0 ? gmdate("H:i:s", $movie['runtime'] * 60) : 'N/A') : 'N/A',
-        'Year' => !empty($movie['release_date']) ? (int)date('Y', strtotime($movie['release_date'])) : null,
-        'parentalRating' => $movie['parental_rating'] ?? null,
-        'Servers' => []
-    ];
-
-    // Attach servers found under either 'movie_id' or 'live_id' depending on how import recorded them
-    if (isset($all_servers[$movie_key_movie])) {
-        $entry['Servers'] = array_merge($entry['Servers'], $all_servers[$movie_key_movie]);
-    }
-    if (isset($all_servers[$movie_key_live])) {
-        $entry['Servers'] = array_merge($entry['Servers'], $all_servers[$movie_key_live]);
-    }
-
-    // Decide whether this should be treated as Live TV:
-    //  - if servers were recorded under 'live_{id}'
-    //  - OR if any attached server url looks like a live stream (.m3u8, rtmp, rtsp, contains '/live' or 'stream')
-    $isLiveFromServers = isset($all_servers[$movie_key_live]);
-    $isLiveFromUrl = false;
-    foreach ($entry['Servers'] as $srv) {
-        $u = strtolower($srv['url'] ?? '');
-        if ($u === '') continue;
-        if (strpos($u, '.m3u8') !== false || strpos($u, 'rtmp://') !== false || strpos($u, 'rtsp://') !== false ||
-            strpos($u, '/live') !== false || strpos($u, 'stream') !== false) {
-            $isLiveFromUrl = true;
-            break;
-        }
-    }
-
-    if ($isLiveFromServers || $isLiveFromUrl) {
-        // Mark as live and push to Live TV only
-        $entry['type'] = 'live';
-        $livetv_category['Entries'][] = $entry;
-    } else {
-        // regular movie
-        $movies_category['Entries'][] = $entry;
-    }
-}
-// -------------- REPLACE END --------------
 
     // Fetch TV Series
     $sql_series = "SELECT * FROM tv_series ORDER BY first_air_date DESC";
